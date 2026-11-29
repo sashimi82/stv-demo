@@ -5,10 +5,15 @@
 window.STV_BUEHNE = true;
 const ROLES = ['stv', 'lei', 'adm'];
 const FR = { stv: $('#f-stv'), lei: $('#f-lei'), adm: $('#f-adm') };
-const SRC = { stv: 'stv.html?v=9', lei: 'leitung.html?v=9', adm: 'admin.html?v=9' };
+const SRC = { stv: 'stv.html?v=10', lei: 'leitung.html?v=10', adm: 'admin.html?v=10' };
 const NATIVE = { phone: [390, 800], pc: [880, 800] };
 const W = r => FR[r].contentWindow, DOC = r => FR[r].contentDocument;
-let SPEED = 1, BUSY = false, STEP = 0, MODE = 'ablauf';
+const TEMPI = [['sehr schnell', 0.5], ['schnell', 0.8], ['normal', 1.2], ['gemächlich', 1.8], ['langsam', 2.6], ['sehr langsam', 3.6], ['Zeitlupe', 5]];
+let TEMPO = 3; try { const t = +localStorage.getItem('buehne_tempo'); if (t >= 0 && t < TEMPI.length && localStorage.getItem('buehne_tempo') !== null) TEMPO = t; } catch (e) { }
+let SPEED = TEMPI[TEMPO][1], BUSY = false, STEP = 0, MODE = 'ablauf', PREP = false;
+function setTempo(i) { TEMPO = i; if (!PREP) SPEED = TEMPI[i][1]; $('#tempo').value = i; $('#tempo-v').textContent = TEMPI[i][0]; try { localStorage.setItem('buehne_tempo', i); } catch (e) { } }
+$('#tempo').addEventListener('input', e => setTempo(+e.target.value));
+setTempo(TEMPO);
 const FILES = {}; // stv / lei: { name, obj }
 let CSV = null;
 const STAMM = { '123456': { name: 'Sara Keller', funktionen: ['GL', 'FABE'] }, '234567': { name: 'Luca Meier', funktionen: ['Assistenz'] }, '345678': { name: 'Nora Frei', funktionen: ['BL', 'GL'] } };
@@ -102,11 +107,11 @@ async function waitFor(r, sel, ms = 5000) {
   while (Date.now() - t0 < ms) { const el = DOC(r).querySelector(sel); if (el && el.offsetParent !== null) return el; await new Promise(x => setTimeout(x, 60)); }
   throw new Error('Element nicht gefunden: ' + r + ' ' + sel);
 }
-async function point(el) { el.scrollIntoView({ block: 'center', behavior: SPEED < 1 ? 'auto' : 'smooth' }); el.classList.add('demo-hl'); await sleep(420); el.classList.remove('demo-hl'); }
+async function point(el) { el.scrollIntoView({ block: 'center', behavior: PREP ? 'auto' : 'smooth' }); el.classList.add('demo-hl'); await sleep(420); el.classList.remove('demo-hl'); }
 async function click(r, sel) { const el = await waitFor(r, sel); await point(el); el.click(); await sleep(350); }
 async function type(r, sel, text) {
   const el = await waitFor(r, sel); await point(el); el.focus(); el.value = '';
-  for (const ch of text) { el.value += ch; el.dispatchEvent(new (W(r).Event)('input', { bubbles: true })); await sleep(SPEED < 1 ? 0 : 45); }
+  for (const ch of text) { el.value += ch; el.dispatchEvent(new (W(r).Event)('input', { bubbles: true })); await sleep(PREP ? 0 : 55); }
   el.dispatchEvent(new (W(r).Event)('change', { bubbles: true })); el.blur(); await sleep(150);
 }
 async function choose(r, sel, v) { const el = await waitFor(r, sel); await point(el); el.value = v; el.dispatchEvent(new (W(r).Event)('change', { bubbles: true })); el.dispatchEvent(new (W(r).Event)('input', { bubbles: true })); await sleep(150); }
@@ -221,9 +226,9 @@ function verdict(rows, msgs, code) {
 async function ensurePrepared() {
   if (FILES.stv && FILES.lei) return true;
   say('Der Ablauf wird kurz im Schnelldurchlauf vorbereitet …', 4000);
-  BUSY = true; SPEED = 0.15;
+  BUSY = true; PREP = true; SPEED = 0.15;
   try { while (STEP < 8) { STEP++; await STEPS[STEP].run(); } } catch (e) { say('Vorbereitung fehlgeschlagen: ' + e.message, 6000); }
-  SPEED = 1; BUSY = false; renderFiles(); return !!(FILES.stv && FILES.lei);
+  PREP = false; SPEED = TEMPI[TEMPO][1]; BUSY = false; renderFiles(); return !!(FILES.stv && FILES.lei);
 }
 function renderAttacks() {
   const el = $('#atk');

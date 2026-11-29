@@ -60,3 +60,7 @@ button.ghost{background:transparent}
 .modal th{color:var(--ink2);font-weight:600}
 .modal .close{margin-top:14px}
 .dev.off{position:absolute;left:-5000px;top:0}
+.ctl{display:flex;align-items:center;gap:18px}
+.tempo{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700;color:var(--ink2)}
+.tempo input{width:150px;accent-color:var(--ink);cursor:pointer}
+.tempo span{min-width:98px;font-weight:600;color:var(--ink)}
