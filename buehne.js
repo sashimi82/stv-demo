@@ -5,7 +5,7 @@
 window.STV_BUEHNE = true;
 const ROLES = ['stv', 'lei', 'adm'];
 const FR = { stv: $('#f-stv'), lei: $('#f-lei'), adm: $('#f-adm') };
-const SRC = { stv: 'stv.html?v=12', lei: 'leitung.html?v=12', adm: 'admin.html?v=12' };
+const SRC = { stv: 'stv.html?v=13', lei: 'leitung.html?v=13', adm: 'admin.html?v=13' };
 const NATIVE = { phone: [390, 800], pc: [880, 800] };
 const W = r => FR[r].contentWindow, DOC = r => FR[r].contentDocument;
 /* Tempo: jede sichtbare Aktion (ein Klick, ein ausgefülltes Feld, eine PIN, ein Scan) dauert gleich lang: A Millisekunden.
@@ -170,7 +170,7 @@ const STEPS = [
     run: async () => { await mark([await waitFor('adm', '#drop')], 0.55); await loadIntoAdmin(FILES.stv, FILES.lei, true); await wait(0.15); } },
   { t: 'Abrechnen: Excel für die Lohnabrechnung', f: ['adm'], x: 'Die ausgewählten Einsätze gehen als Excel-Datei weiter. Danach sind sie als abgerechnet gespeichert.' + SEC('Wird eine Datei nochmals eingereicht, erscheinen die Einsätze als «schon abgerechnet». Doppelte Auszahlung ist ausgeschlossen.'),
     run: async () => { await click('adm', '#abr'); await wait(0.5); } },
-  { t: 'Jetzt Sie: Versuchen Sie, das System zu überlisten', f: [], x: 'Wechseln Sie oben zu <b>«Angriffe ausprobieren»</b>. Dort lassen sich die Dateien manipulieren, und die Administration zeigt, was sie erkennt.', run: async () => { } },
+  { t: 'Jetzt ihr: Versucht, das System zu überlisten', f: [], x: 'Wechselt oben zu <b>«Angriffe ausprobieren»</b>. Dort lassen sich die Dateien manipulieren, und die Administration zeigt, was sie erkennt.', run: async () => { } },
 ];
 
 function showStep() {
@@ -248,7 +248,7 @@ async function ensurePrepared() {
 }
 function renderAttacks() {
   const el = $('#atk');
-  el.innerHTML = `<h2>Versuchen Sie, das System zu überlisten</h2>
+  el.innerHTML = `<h2>Versucht, das System zu überlisten</h2>
   <div class="lead">Jeder Angriff verändert die echten Dateien aus dem Ablauf und liest sie in die Administration rechts ein. Das Ergebnis erscheint hier und in der Tabelle.</div>
   ${ATTACKS.map(a => `<div class="card"><div class="hd"><div><h3>${esc(a.t)}</h3><p>${esc(a.p)}</p></div><button data-a="${a.id}">Ausprobieren</button></div><div class="res hidden" id="r-${a.id}"></div></div>`).join('')}
   <div class="card own"><h3>Eigene Manipulation</h3><p>Die beiden Dateien beliebig verändern und einlesen.</p>
