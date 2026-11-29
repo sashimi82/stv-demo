@@ -72,7 +72,7 @@ function viewHome() {
   };
   $('#hist').onclick = () => sheet(`<h2>Frühere Abrechnungen</h2>${D.verlauf.length ? D.verlauf.slice().reverse().map((v, i) => `
     <div class="card"><b>${fmtStamp(v.gesendetAm)}</b><div class="m sub">${v.eintraege.length} Einsätze · ${esc(v.datei)}</div><button class="small" data-i="${D.verlauf.length - 1 - i}">Datei nochmals senden</button></div>`).join('') : '<p class="sub">Noch keine.</p>'}<button class="cl">Schliessen</button>`,
-    (el, close) => { $('.cl', el).onclick = close; $$('[data-i]', el).forEach(b => b.onclick = () => { const v = D.verlauf[+b.dataset.i]; shareOrDownload(v.datei, v.inhalt, 'Abrechnung Stellvertretung'); }); });
+    (el, close) => { $('.cl', el).onclick = close; $$('[data-i]', el).forEach(b => b.onclick = () => { const v = D.verlauf[+b.dataset.i]; encryptStv(v.inhalt).then(x => shareOrDownload(v.datei, x, 'Abrechnung Stellvertretung')); }); });
 }
 
 /* ---------- Einsatz erfassen / bearbeiten ---------- */
@@ -184,7 +184,7 @@ function abrechnung() {
   sheet(`<h2>Abrechnung senden</h2>
     <div class="kv"><div>Zeitraum</div><div>${fmtDateShort(von)} – ${fmtDate(bis)}</div><div>Einsätze</div><div>${E.length}</div><div>Stunden</div><div>${Math.round(std * 100) / 100}</div></div>
     ${offen.length ? `<div class="info" style="margin-top:12px">${offen.length} Einsatz/Einsätze ohne Quittung. Sie werden mitgeschickt; die Administration prüft sie mit den Visa der Leitung.</div>` : ''}
-    <p class="note">Im nächsten Schritt wählst du «Mail» und schickst die Datei an <b>${esc(CONFIG.adminEmail)}</b>.</p>
+    <p class="note">Die Datei wird verschlüsselt; nur die Administration kann sie öffnen. Im nächsten Schritt wählst du «Mail» und schickst die Datei an <b>${esc(CONFIG.adminEmail)}</b>.</p>
     <button class="pri" id="go">Datei erstellen und senden</button>
     <div id="after" class="hidden"><div class="ok-box" style="margin-top:14px">Hast du die Mail mit der Datei verschickt?</div>
       <button class="dark" id="nb">Ja, neues Blatt beginnen</button>
@@ -192,7 +192,7 @@ function abrechnung() {
     <button class="cl">Abbrechen</button>`,
     (el, close) => {
       $('.cl', el).onclick = close;
-      $('#go', el).onclick = async () => { const r = await shareOrDownload(datei, inhalt, 'Abrechnung Stellvertretung ' + D.profil.persNr); if (r !== 'aborted') { $('#after', el).classList.remove('hidden'); if (r === 'downloaded') toast('Datei gespeichert. Bitte per Mail an die Administration senden.', 4000); } };
+      $('#go', el).onclick = async () => { let r; try { r = await shareOrDownload(datei, await encryptStv(inhalt), 'Abrechnung Stellvertretung ' + D.profil.persNr); } catch (e) { return alert('Die Datei konnte nicht erstellt werden: ' + e.message); } if (r !== 'aborted') { $('#after', el).classList.remove('hidden'); if (r === 'downloaded') toast('Datei gespeichert. Bitte per Mail an die Administration senden.', 4000); } };
       $("#nb", el).onclick = () => {
         D.verlauf.push({ gesendetAm: nowLocalISO(), datei, eintraege: E.map(e => e.code), inhalt });
         if (D.verlauf.length > 12) D.verlauf.shift();

@@ -23,7 +23,11 @@ const CONFIG = {
   maxStundenEinsatz: 12,                    //               höchstens so viele Stunden pro Einsatz
   maxStundenTag: 12,                        // Admin: Hinweis, wenn eine Person an einem Tag mehr arbeitet
   // QR-Lesen auf iPhones: lokale Kopie (jsQR.js im selben Ordner), kein Nachladen aus dem Internet
-  jsqrUrls: ['./jsQR.js?v=9'],
+  jsqrUrls: ['./jsQR.js?v=12'],
+  // Öffentlicher Schlüssel der Administration: damit verschlüsselt die StV-App ihre Abrechnungsdatei.
+  // Nur die Administration (privater Schlüssel) kann sie öffnen. DEMO-SCHLÜSSEL: für den Betrieb im Admin
+  // unter «Standorte und Schlüssel» ein eigenes Schlüsselpaar erzeugen und hier eintragen.
+  stvSchluessel: {"kid": "16203f60", "jwk": {"kty": "RSA", "n": "ptgc-jeI5Gjq4piGnzGhFHzhdy1iY3_5_rFHRNJx5mujOMfffpNEBSLXu4r7a7cjVkWRZBgFtKME9YEK4o4xAApy-Nk1DR_StcCvuMyOLaONRsrnKXKDBTKk5S7YFbhDWatjcEmXraon332SE7BZrQUE9RBAkwN2lLTXZlifUggdmhNK3tmAU4Vs0UBH176R0ofbzB1Ow7QfEl-ZICaSh7SCJYoTrXY4MAd72_x77hltNb5Z9ikwXELzGYr_JnDlm6Oq2miRYeAP1FTfwxQjZx8vNx0YbAYlhdqBUjvBsKHxAqyRX5CTmpKKHnMbCTVil1h3Vpfl_VyQJS3t3W-uVQ", "e": "AQAB"}},
 };
 
 /* ---------- kleine Helfer ---------- */
@@ -137,6 +141,20 @@ function visumCanon(v) {
   return ['V1', v.code, v.keyId, v.standortNr, v.visiertVon, v.visiertAm, v.pinTyp, v.ferienVon || '', v.ferienBis || '', v.storniert ? 1 : 0, v.stornoAm || '', v.tag].join('|');
 }
 const visumSig = (secret, v) => hmacB32(secret, visumCanon(v), 16);
+
+/* ---------- Verschlüsselung der StV-Abrechnung (RSA-OAEP 2048 + AES-GCM 256) ---------- */
+const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode(...u8.subarray(i, i + 8192)); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const RSA = { name: 'RSA-OAEP', hash: 'SHA-256' };
+async function encryptStv(obj) {
+  const k = CONFIG.stvSchluessel;
+  const pub = await crypto.subtle.importKey('jwk', { ...k.jwk, alg: 'RSA-OAEP-256', ext: true }, RSA, false, ['encrypt']);
+  const aes = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const daten = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aes, new TextEncoder().encode(JSON.stringify(obj))));
+  const wrap = new Uint8Array(await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, pub, new Uint8Array(await crypto.subtle.exportKey('raw', aes))));
+  return { typ: 'stv-verschluesselt', version: 1, hinweis: 'Verschlüsselte Abrechnung. Nur die Administration kann diese Datei öffnen.', kid: k.kid, schluessel: b64(wrap), iv: b64(iv), daten: b64(daten) };
+}
 
 /* ---------- QR-Code als SVG ---------- */
 function qrSVG(text) {

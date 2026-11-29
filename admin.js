@@ -1,13 +1,27 @@
 const KEY = 'adm_data_v1';
 let D = store(KEY, { keys: {}, visa: {}, abgerechnet: {}, dateien: [] });
 D.stamm = D.stamm || { personen: {}, datei: '', am: '' };
+// Private Schlüssel zum Öffnen der verschlüsselten StV-Dateien. Ältere bleiben, damit alte Dateien lesbar bleiben.
+// DEMO-SCHLÜSSEL (passt zum öffentlichen Demo-Schlüssel in shared.js). Im Betrieb ein eigenes Paar erzeugen.
+const DEMO_STV_KEY = {"kid": "16203f60", "jwk": {"kty": "RSA", "n": "ptgc-jeI5Gjq4piGnzGhFHzhdy1iY3_5_rFHRNJx5mujOMfffpNEBSLXu4r7a7cjVkWRZBgFtKME9YEK4o4xAApy-Nk1DR_StcCvuMyOLaONRsrnKXKDBTKk5S7YFbhDWatjcEmXraon332SE7BZrQUE9RBAkwN2lLTXZlifUggdmhNK3tmAU4Vs0UBH176R0ofbzB1Ow7QfEl-ZICaSh7SCJYoTrXY4MAd72_x77hltNb5Z9ikwXELzGYr_JnDlm6Oq2miRYeAP1FTfwxQjZx8vNx0YbAYlhdqBUjvBsKHxAqyRX5CTmpKKHnMbCTVil1h3Vpfl_VyQJS3t3W-uVQ", "e": "AQAB", "d": "FzOpDfPQneDoPyQyXmuGqMR4Dzx4uPkIUS6iiFPSopY339LNxfqhRCyU_x_j-FYCvEHW5uo_SuA7tY9hLeHTtxt84xXDnqRdB0j5NtP9dqPOpvha_qTNyxiAnV1vD9Asz4i5vpkBVpV5z4bVHFdTFTBEQPcmX7tkz2e5p6It37iG-PYFqc9RISlOGbd1gaC1os6gUaLj6vaJcN5h1EwiKTwxmbuHZVn3cy5rU1wElf7iQ9SDTjpKZ_jbVpA89S-3vC0rl1IX0juM-foCqhAPoP6PlkROsTgjToudl4FpuEiPBP6IISUJJS5Mob5tUCH0o_eaH1rZ1cdIgVUTQsmCEQ", "p": "4r5umW5wnY1luebkXaZLKNqomLDIq2E13rMyOUDmqLiL8JWLy1KRTKWqejx5fINw8VvTAT-rnIOI1Mno6PS7NJLH8ImKbyi4CS9GmoaveGcV6k-coXgfTvgEaBOqePXylfAlOBFRPG2jRXQ65LUqeWmvpwL6FUGLRKlSmHolQqU", "q": "vF8jGVxTiiGetHPnfe8gKNxWTTRd0J6u3OcbYK5-lsmfNXr6kG-WAFuMhsQjP9p4DODCIOZA_7lCbXu9CbQaWin8RNbSLXpczqBr3hNQKhFwddyrVljhhX1mL72aEA9xq32spB-4PH3To_ibxgoE-e-U_oHBDFfCe9fyGO-uXfE", "dp": "dSpkKkKITNGI9FQcQ0wv4E-E-Um4l95moMpGNJGV3y9lmI8eKpVi4ZFlkz52pGGjVgTV9vo4qmrJpPMkuGPl7JfAW0onT6Nh3dUhDa51M6lJCMfUrxdMTlkYpdMrrs-gZ9wsz1kbejdJPBWAbTg0V4LGMm32Xk99MKCyPno3kMU", "dq": "cakWDJ9g6OAQWuH0tFAtH3qTuFH4qYCWEkSAiH3BdEqD_kkOF0i9Qcn7qPWAL28rMNoNSLymS6cFJfqbvdcmb3EV_pOAjmBez26Mp5sPq9KKARP9bkSDD4Dyv6uv4jDvbYKPQRjCmf1yTmYb2AsDpauiQ08XpNLvTrqmIdW9aIE", "qi": "1l0DuT2oD2TGIDK3RD43BFtxwNQBjF3iXl9h0fF6hraAcz9TQHzyiqOEgm6reSv_dgGAJRn9weXSGYbaNo8BTQEDywupOLOFZK_2DTmAlw8urTzjuYPcosoxrT05yeDeSEVmdoFmdRRmkqJWUi4KzJJfO0Wan4Yf7W-jo6-_KNo"}};
+D.stvKeys = D.stvKeys || [{ ...DEMO_STV_KEY, erstellt: '', demo: true }];
+async function decryptStv(d) {
+  const k = D.stvKeys.find(x => x.kid === d.kid);
+  if (!k) throw new Error('Für diese Datei fehlt der passende Schlüssel (' + String(d.kid).slice(0, 8) + ').');
+  try {
+    const priv = await crypto.subtle.importKey('jwk', { ...k.jwk, alg: 'RSA-OAEP-256', ext: true }, RSA, false, ['decrypt']);
+    const raw = await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, priv, unb64(d.schluessel));
+    const aes = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+    return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(d.iv) }, aes, unb64(d.daten))));
+  } catch (e) { throw new Error('Die Datei lässt sich nicht öffnen: Sie wurde verändert oder ist beschädigt.'); }
+}
 const persist = () => save(KEY, D);
 askPersist();
 const app = $('#app');
 let TAB = 'pruefung', ROWS = [], LOADMSG = [];
 const curKey = nr => { const k = (D.keys[nr] || []); return k[k.length - 1]; };
 const findKey = (nr, id) => (D.keys[nr] || []).find(k => k.keyId === id);
-const STAT = { ok: ['b-ok', '✓ stimmt'], diff: ['b-warn', '⚠ Abweichung'], none: ['b-err', '✗ kein Visum'], storno: ['b-err', '✗ Visum storniert'], manip: ['b-err', '✗ Visum ungültig'], dup: ['b-gray', '⧉ schon abgerechnet'], manuell: ['b-acc', '✓ manuell anerkannt'] };
+const STAT = { ok: ['b-ok', '✓ stimmt'], pruefen: ['b-warn', '⚠ prüfen'], stvmod: ['b-err', '✗ StV-Datei verändert'], diff: ['b-warn', '⚠ Abweichung'], none: ['b-err', '✗ kein Visum'], storno: ['b-err', '✗ Visum storniert'], manip: ['b-err', '✗ Visum ungültig'], dup: ['b-gray', '⧉ schon abgerechnet'], manuell: ['b-acc', '✓ manuell anerkannt'] };
 
 function render() {
   app.innerHTML = `<a class="back" href="index.html">‹ Startseite</a><header class="top"><div><h1>Prüfung Stellvertretung</h1><div class="sub">Administration · alle Daten bleiben in diesem Browser</div></div><span class="role">Administration</span></header>
@@ -24,6 +38,21 @@ function tabStandorte(el) {
   ${CONFIG.standorte.map(s => { const k = curKey(s.nr); return `<div class="srow"><div><b>${esc(s.name)}</b><div class="sub">${k ? 'Schlüssel Nr. ' + k.keyId + ' · erstellt ' + fmtStamp(k.erstellt) : 'noch kein Schlüssel'}</div></div>
     <div class="btngroup" style="margin-top:0">${k ? `<button class="small" data-qr="${s.nr}">Einrichtungs-QR zeigen</button>` : ''}<button class="small" data-new="${s.nr}">${k ? 'Neuer Schlüssel' : 'Schlüssel erzeugen'}</button></div></div>`; }).join('')}
   </div>`;
+  const ak = D.stvKeys[D.stvKeys.length - 1];
+  el.insertAdjacentHTML('beforeend', `<div class="card"><h2>Verschlüsselung der StV-Abrechnungen</h2>
+  <p class="sub" style="margin-bottom:12px">Die App der Stellvertretung verschlüsselt ihre Datei mit dem öffentlichen Schlüssel. Öffnen kann sie nur dieser Browser mit dem privaten Schlüssel.</p>
+  <div class="${ak.kid === CONFIG.stvSchluessel.kid ? 'ok-box' : 'info'}">Aktiver Schlüssel ${esc(ak.kid)}${ak.demo ? ' (Demo-Schlüssel)' : ''}${ak.kid === CONFIG.stvSchluessel.kid ? ' · passt zur App' : ' · in der App ist noch ' + esc(CONFIG.stvSchluessel.kid) + ' eingetragen'}</div>
+  <div class="btngroup"><button class="small" id="kp">Neues Schlüsselpaar erzeugen</button>${D.stvKeys.length > 1 || !ak.demo ? '<button class="small" id="kpub">Öffentlichen Schlüssel zeigen</button>' : ''}</div>
+  <p class="note">Für den Betrieb einmal ein eigenes Paar erzeugen und den öffentlichen Schlüssel in <b>shared.js</b> (stvSchluessel) eintragen. Frühere Schlüssel bleiben gespeichert, damit ältere Dateien lesbar bleiben.</p></div>`);
+  const showPub = k => sheet(`<h2>Öffentlicher Schlüssel ${esc(k.kid)}</h2><p class="sub">In shared.js bei <b>stvSchluessel</b> einsetzen. Dieser Teil darf öffentlich sein.</p><textarea id="pk" class="mono" readonly rows="8" style="font-size:12px">${esc(JSON.stringify({ kid: k.kid, jwk: { kty: k.jwk.kty, n: k.jwk.n, e: k.jwk.e } }))}</textarea><button class="pri" id="cp">Kopieren</button><button class="cl">Schliessen</button>`,
+    (s, close) => { $('.cl', s).onclick = close; $('#cp', s).onclick = () => copyText($('#pk', s).value); });
+  $('#kp', el).onclick = async () => {
+    if (!confirm('Neues Schlüsselpaar erzeugen? Danach muss der öffentliche Schlüssel in der App (shared.js) eingetragen werden. Bis dahin verschlüsselt die App weiter mit dem bisherigen Schlüssel; dieser bleibt hier gespeichert.')) return;
+    const kp = await crypto.subtle.generateKey({ name: 'RSA-OAEP', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['encrypt', 'decrypt']);
+    const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey), kid = (await sha256Hex(jwk.n)).slice(0, 8);
+    D.stvKeys.push({ kid, jwk: { kty: jwk.kty, n: jwk.n, e: jwk.e, d: jwk.d, p: jwk.p, q: jwk.q, dp: jwk.dp, dq: jwk.dq, qi: jwk.qi }, erstellt: nowLocalISO() }); persist(); render(); showPub(D.stvKeys[D.stvKeys.length - 1]);
+  };
+  if ($('#kpub', el)) $('#kpub', el).onclick = () => showPub(ak);
   $$('[data-new]', el).forEach(b => b.onclick = () => {
     const nr = +b.dataset.new, list = D.keys[nr] = D.keys[nr] || [];
     if (list.length && !confirm('Neuen Schlüssel für ' + standortName(nr) + ' erzeugen? Der bisherige wird gesperrt: Visa, die danach noch damit erteilt werden, sind markiert. Das Betreuungshandy muss neu eingerichtet werden.')) return;
@@ -83,6 +112,11 @@ async function loadFiles(files) {
     let d; try { if (f.size > 5e6) throw new Error(f.name + ' ist zu gross'); d = await readJSONFile(f); } catch (e) { LOADMSG.push(['b-err', e.message]); continue; }
     if (!d || typeof d !== 'object') { LOADMSG.push(['b-err', f.name + ': unbekannter Dateityp']); continue; }
     const fname = txt(f.name, 120) || 'Datei';
+    if (d.typ === 'stv') { LOADMSG.push(['b-err', fname + ': unverschlüsselte StV-Datei. Nicht angenommen: Abrechnungen der Stellvertretungen kommen immer verschlüsselt aus der App.']); continue; }
+    if (d.typ === 'stv-verschluesselt') {
+      try { d = await decryptStv(d); if (!d || d.typ !== 'stv') throw new Error('Inhalt ist keine StV-Abrechnung.'); }
+      catch (e) { LOADMSG.push(['b-err', fname + ': ' + e.message]); continue; }
+    }
     if (d.typ === 'leitung' && Array.isArray(d.visa) && Number.isInteger(d.standortNr)) {
       vis++; let maxStamp = '', rueck = 0;
       const exportAm = RX.stamp.test(d.exportiertAm) ? d.exportiertAm : '';
@@ -137,8 +171,10 @@ async function loadFiles(files) {
 function makeRow(d, e, quelle) {
   return { persNr: d.persNr, name: d.name, quelle, e: { ...e, vonM: hhmmToMin(e.von), bisM: hhmmToMin(e.bis) }, sel: false, status: '', v: null, hinweise: [], manuell: null };
 }
+/** Warnung: Einsatz ist nicht in Ordnung, bis die Administration ihn geprüft hat */
+function warn(r, text) { r.hinweise.unshift(text); r.warn = true; r.sel = false; }
 function evaluate(r) {
-  const e = r.e; r.hinweise = []; r.v = null; r.diffs = [];
+  const e = r.e; r.hinweise = []; r.v = null; r.diffs = []; r.warn = false;
   if (r.manuell) { r.status = 'manuell'; r.v = r.manuell.v || null; r.sel = true; return; }
   if (D.abgerechnet[e.code]) { r.status = 'dup'; r.hinweise.push('abgerechnet am ' + fmtStamp(D.abgerechnet[e.code].am)); r.sel = false; return; }
   const all = Object.values(D.visa);
@@ -146,18 +182,34 @@ function evaluate(r) {
   const ok = same.find(v => v.gueltig && !v.storniert);
   if (ok) {
     r.status = 'ok'; r.v = ok; r.sel = true;
-    if (ok.pinTyp === 'ferien') r.hinweise.push('Ferien-PIN');
-    if (ok.pinTyp === 'ferien' && (ok.visiertAm.slice(0, 10) < ok.ferienVon || ok.visiertAm.slice(0, 10) > ok.ferienBis)) { r.hinweise.push('Visum ausserhalb der Ferien-PIN-Gültigkeit'); r.sel = false; }
-    if (ok.nachtraeglichTage >= CONFIG.nachtraeglichAbTagen) r.hinweise.push(ok.nachtraeglichTage + ' Tage nachträglich visiert');
-    if (ok.gesperrt) { r.hinweise.push('mit gesperrtem Schlüssel visiert'); r.sel = false; }
-    if (e.quittung && e.quittung.tag && e.quittung.tag !== ok.tag) { r.hinweise.push('Quittung auf dem Handy passt nicht'); r.sel = false; }
-    if (!e.quittung) r.hinweise.push('ohne Quittung eingereicht');
-    if (ok.visiertAm < ok.datum + 'T' + minToHHMM(ok.bis)) r.hinweise.push(ok.visiertAm < ok.datum ? 'Visum-Zeitstempel vor dem Einsatztag (Uhr verstellt?)' : 'vor Einsatzende visiert');
-    if (ok.zeit && ok.zeit.length) { r.hinweise.push(...ok.zeit); r.sel = false; }
-    if (plausi(ok)) { r.hinweise.push('unplausibel: ' + plausi(ok)); r.sel = false; }
     const c = unpackEntry(e.code);
-    if (c.err || c.persNr !== r.persNr) { r.hinweise.push('Personalnummer passt nicht zur Datei'); r.sel = false; }
-    else if (c.von !== e.vonM || c.bis !== e.bisM || c.funktion !== e.funktion || c.mittag !== e.mittag || c.datum !== e.datum) { r.hinweise.push('StV-Datei wurde nachträglich verändert, es gelten die Werte des Visums'); r.sel = false; }
+    // 1) Hat die Stellvertretung ihre Datei nach dem Visum verändert? (Code und Angaben passen nicht mehr zusammen)
+    const mod = [];
+    if (c.err || c.persNr !== r.persNr) mod.push(['Personalnummer', r.persNr, c.persNr || '?']);
+    if (!c.err) {
+      if (c.datum !== e.datum) mod.push(['Datum', fmtDateShort(e.datum) + e.datum.slice(0, 4), fmtDateShort(c.datum) + c.datum.slice(0, 4)]);
+      if (c.von !== e.vonM || c.bis !== e.bisM) mod.push(['Zeit', e.von + '–' + e.bis, minToHHMM(c.von) + '–' + minToHHMM(c.bis)]);
+      if (c.funktion !== e.funktion) mod.push(['Funktion', e.funktion, c.funktion]);
+      if (c.mittag !== e.mittag) mod.push(['Mittagessen', e.mittag ? 'ja' : 'nein', c.mittag ? 'ja' : 'nein']);
+      if (c.standortNr !== e.standortNr) mod.push(['Standort', standortName(e.standortNr), standortName(c.standortNr)]);
+    }
+    if (mod.length) {
+      r.status = 'stvmod'; r.sel = false; r.diffs = mod;
+      r.hinweise.push('Die Stellvertretung hat ihre Datei nach dem Visum verändert: ' + mod.map(([k, s, v]) => k + ' ' + s + ' statt ' + v + ' laut Visum').join(' · '));
+      return;
+    }
+    // 2) Warnungen: Visum gültig, aber genauer hinschauen («prüfen»)
+    if (ok.pinTyp === 'ferien' && (ok.visiertAm.slice(0, 10) < ok.ferienVon || ok.visiertAm.slice(0, 10) > ok.ferienBis)) warn(r, 'Visum ausserhalb der Ferien-PIN-Gültigkeit');
+    if (ok.gesperrt) warn(r, 'mit gesperrtem Schlüssel visiert');
+    if (e.quittung && e.quittung.tag && e.quittung.tag !== ok.tag) warn(r, 'Quittung auf dem Handy passt nicht zum Visum');
+    if (ok.visiertAm < ok.datum) warn(r, 'Visum-Zeitstempel vor dem Einsatztag (Uhr verstellt?)');
+    if (ok.zeit && ok.zeit.length) ok.zeit.forEach(z => warn(r, z));
+    if (plausi(ok)) warn(r, 'unplausibel: ' + plausi(ok));
+    // 3) Reine Information, kein Problem
+    if (ok.pinTyp === 'ferien') r.hinweise.push('Ferien-PIN');
+    if (ok.nachtraeglichTage >= CONFIG.nachtraeglichAbTagen) r.hinweise.push(ok.nachtraeglichTage + ' Tage nachträglich visiert');
+    if (ok.visiertAm >= ok.datum && ok.visiertAm < ok.datum + 'T' + minToHHMM(ok.bis)) r.hinweise.push('vor Einsatzende visiert');
+    if (!e.quittung) r.hinweise.push('ohne Quittung eingereicht');
     return;
   }
   if (same.some(v => !v.gueltig)) { r.status = 'manip'; r.hinweise.push(same.find(v => !v.gueltig).grund); r.sel = false; return; }
@@ -168,7 +220,7 @@ function evaluate(r) {
     if (cand.von !== e.vonM || cand.bis !== e.bisM) r.diffs.push(['Zeit', e.von + '–' + e.bis, minToHHMM(cand.von) + '–' + minToHHMM(cand.bis)]);
     if (cand.funktion !== e.funktion) r.diffs.push(['Funktion', e.funktion, cand.funktion]);
     if (cand.mittag !== e.mittag) r.diffs.push(['Mittagessen', e.mittag ? 'ja' : 'nein', cand.mittag ? 'ja' : 'nein']);
-    r.hinweise.push(r.diffs.map(d => d[0]).join(', ') + ' unterschiedlich');
+    r.hinweise.push('Angaben weichen vom Visum ab: ' + r.diffs.map(([k, s, v]) => k + ' ' + s + ' statt ' + v + ' laut Visum').join(' · ') + '. Rückfrage nötig.');
     return;
   }
   r.status = 'none'; r.sel = false;
@@ -177,39 +229,39 @@ function evaluate(r) {
 }
 /** Prüfungen über mehrere Einsätze: Überschneidungen und Tagestotal pro Person (auch über Standorte hinweg) */
 function crossCheck() {
-  const act = ROWS.filter(r => r.status === 'ok');
+  const act = ROWS.filter(r => r.status === 'ok');  // nur gültige, unveränderte Visa
   const by = {};
   act.forEach(r => (by[r.persNr + '|' + r.e.datum] = by[r.persNr + '|' + r.e.datum] || []).push(r));
   Object.values(by).forEach(list => {
     const z = list.map(r => ({ r, von: r.v.von, bis: r.v.bis }));
-    z.forEach(a => z.forEach(b => { if (a !== b && overlaps(a, b)) { a.r.hinweise.push('überschneidet sich mit ' + standortName(b.r.e.standortNr) + ' ' + minToHHMM(b.von) + '–' + minToHHMM(b.bis)); a.r.sel = false; } }));
+    z.forEach(a => z.forEach(b => { if (a !== b && overlaps(a, b)) warn(a.r, 'überschneidet sich mit ' + standortName(b.r.e.standortNr) + ' ' + minToHHMM(b.von) + '–' + minToHHMM(b.bis)); }));
     const tot = z.reduce((s, x) => s + x.bis - x.von, 0);
-    if (tot > CONFIG.maxStundenTag * 60) list.forEach(r => { r.hinweise.push('total ' + hours(0, tot) + ' Std. an diesem Tag'); r.sel = false; });
+    if (tot > CONFIG.maxStundenTag * 60) list.forEach(r => warn(r, 'total ' + hours(0, tot) + ' Std. an diesem Tag'));
   });
 }
 const normName = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean);
 function stammCheck(r) {
   r.stamm = null;
-  if (!Object.keys(D.stamm.personen).length || ['dup', 'manuell'].includes(r.status)) return;
+  if (!Object.keys(D.stamm.personen).length || ['dup', 'manuell', 'stvmod'].includes(r.status)) return;
   const p = D.stamm.personen[r.persNr];
-  if (!p) { r.hinweise.push('Personalnummer nicht in den Stammdaten'); r.sel = false; return; }
+  if (!p) { warn(r, 'Personalnummer nicht in den Stammdaten'); return; }
   r.stamm = p;
   const a = normName(p.name), b = normName(r.name);
-  if (!a.length || !b.length || !a.every(w => b.includes(w)) && !b.every(w => a.includes(w))) { r.hinweise.push('Name passt nicht zur Personalnummer (Stammdaten: ' + p.name + ')'); r.sel = false; }
+  if (!a.length || !b.length || !a.every(w => b.includes(w)) && !b.every(w => a.includes(w))) warn(r, 'Name passt nicht zur Personalnummer (Stammdaten: ' + p.name + ')');
   const f = final(r).funktion;
-  if (p.funktionen.length && !p.funktionen.includes(f)) { r.hinweise.push('Funktion ' + f + ' laut Stammdaten nicht vorgesehen (' + p.funktionen.join(', ') + ')'); r.sel = false; }
+  if (p.funktionen.length && !p.funktionen.includes(f)) warn(r, 'Funktion ' + f + ' laut Stammdaten nicht vorgesehen (' + p.funktionen.join(', ') + ')');
 }
-function evalAll() { ROWS.forEach(evaluate); crossCheck(); ROWS.forEach(stammCheck); }
+function evalAll() { ROWS.forEach(evaluate); crossCheck(); ROWS.forEach(stammCheck); ROWS.forEach(r => { if (r.status === 'ok' && r.warn) r.status = 'pruefen'; }); }
 const final = r => { // Werte, die abgerechnet werden
   const fromV = v => ({ von: minToHHMM(v.von), bis: minToHHMM(v.bis), funktion: v.funktion, mittag: v.mittag, v });
   if (r.status === 'manuell' && r.manuell.v) return fromV(r.manuell.v);
-  if (r.status === 'ok') return fromV(r.v);
+  if (r.status === 'ok' || r.status === 'pruefen') return fromV(r.v);
   return { von: r.e.von, bis: r.e.bis, funktion: r.e.funktion, mittag: r.e.mittag, v: r.v };
 };
 
 /* ---------- Prüfung ---------- */
 function tabPruefung(el) {
-  const order = { diff: 0, none: 1, manip: 2, storno: 3, ok: 4, manuell: 5, dup: 6 };
+  const order = { stvmod: 0, manip: 1, diff: 2, pruefen: 3, none: 4, storno: 5, ok: 6, manuell: 7, dup: 8 };
   ROWS.sort((a, b) => order[a.status] - order[b.status] || a.persNr.localeCompare(b.persNr) || a.e.datum.localeCompare(b.e.datum));
   const sel = ROWS.filter(r => r.sel), selStd = sel.reduce((s, r) => s + hours(hhmmToMin(final(r).von), hhmmToMin(final(r).bis)), 0);
   const cnt = s => ROWS.filter(r => r.status === s).length;
@@ -218,12 +270,12 @@ function tabPruefung(el) {
   ${LOADMSG.map(([c, m]) => `<div style="margin-top:10px"><span class="bd wrap ${c}">${esc(m)}</span></div>`).join('')}
   ${ROWS.length ? `<div class="card" style="margin-top:14px">
     <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><h2>Ergebnis</h2>
-    <div class="sub">${cnt('ok') + cnt('manuell')} in Ordnung · ${cnt('diff')} Abweichungen · ${cnt('none') + cnt('manip') + cnt('storno')} ohne gültiges Visum · ${cnt('dup')} schon abgerechnet</div></div>
+    <div class="sub">${cnt('ok') + cnt('manuell')} in Ordnung · ${cnt('pruefen') + cnt('diff')} zu prüfen · ${cnt('stvmod') + cnt('manip')} verändert · ${cnt('none') + cnt('storno')} ohne gültiges Visum · ${cnt('dup')} schon abgerechnet</div></div>
     <div class="scrollx"><table><tr><th></th><th>Person</th><th>Datum</th><th>Standort</th><th>Funktion</th><th>Zeit</th><th>Std.</th><th>Mittag</th><th>Status</th><th>Hinweise</th><th></th></tr>
-    ${ROWS.map((r, i) => { const f = final(r); return `<tr class="${r.sel ? '' : ''}"><td><input type="checkbox" data-s="${i}" ${r.sel ? 'checked' : ''} ${['ok', 'manuell'].includes(r.status) ? '' : 'disabled'} style="width:auto"></td>
+    ${ROWS.map((r, i) => { const f = final(r); return `<tr class="${r.sel ? '' : ''}"><td><input type="checkbox" data-s="${i}" ${r.sel ? 'checked' : ''} ${['ok', 'manuell', 'pruefen'].includes(r.status) ? '' : 'disabled'} style="width:auto"></td>
       <td>${esc(r.stamm ? r.stamm.name : r.name)}<div class="sub">${esc(r.persNr)}${r.stamm && normName(r.stamm.name).join(' ') !== normName(r.name).join(' ') ? ' · in Datei: ' + esc(r.name) : ''}</div></td><td>${esc(fmtDateShort(r.e.datum) + r.e.datum.slice(0, 4))}</td><td>${esc(standortName(r.e.standortNr))}</td><td>${esc(f.funktion)}</td>
       <td style="white-space:nowrap">${esc(f.von)}–${esc(f.bis)}</td><td>${hours(hhmmToMin(f.von), hhmmToMin(f.bis))}</td><td>${f.mittag ? 'ja' : 'nein'}</td>
-      <td><span class="bd ${STAT[r.status][0]}">${STAT[r.status][1]}</span></td><td class="sub">${esc(r.hinweise.join(' · '))}</td>
+      <td><span class="bd ${STAT[r.status][0]}">${STAT[r.status][1]}</span></td><td class="sub">${r.warn || ['stvmod', 'diff', 'manip'].includes(r.status) ? `<b style="color:var(--${r.status === 'diff' || r.status === 'pruefen' ? 'warn' : 'err'})">${esc(r.hinweise[0])}</b>${r.hinweise.length > 1 ? ' · ' + esc(r.hinweise.slice(1).join(' · ')) : ''}` : esc(r.hinweise.join(' · '))}</td>
       <td><button class="small" data-d="${i}">Details</button></td></tr>`; }).join('')}
     </table></div>
     <div class="btnrow" style="margin-top:6px;flex-wrap:wrap">
@@ -251,18 +303,18 @@ function tabPruefung(el) {
 }
 function details(r) {
   const e = r.e, v = r.v;
-  const line = (k, a, b) => `<tr><td class="sub">${k}</td><td ${b !== undefined && a !== b ? 'style="color:var(--err);font-weight:650"' : ''}>${esc(a)}</td><td style="font-weight:600">${b === undefined ? '' : esc(b)}</td></tr>`;
+  const line = (k, a, b, same) => `<tr><td class="sub">${k}</td><td ${b !== undefined && !(same ?? a === b) ? 'style="color:var(--err);font-weight:650"' : ''}>${esc(a)}</td><td style="font-weight:600">${b === undefined ? '' : esc(b)}</td></tr>`;
   const vz = v ? { zeit: minToHHMM(v.von) + '–' + minToHHMM(v.bis), funktion: v.funktion, mittag: v.mittag ? 'ja' : 'nein' } : {};
   sheet(`<h2>${esc(r.name)} · ${esc(r.persNr)} · ${fmtDate(e.datum)}</h2><div class="sub" style="margin-bottom:10px">${esc(standortName(e.standortNr))} · <span class="bd ${STAT[r.status][0]}">${STAT[r.status][1]}</span></div>
   <div class="card"><table><tr><th></th><th>Stellvertretung</th><th>${v ? 'Visum Leitung' : ''}</th></tr>
   ${line('Zeit', e.von + '–' + e.bis, v ? vz.zeit : undefined)}${line('Funktion', e.funktion, v ? vz.funktion : undefined)}${line('Mittagessen', e.mittag ? 'ja' : 'nein', v ? vz.mittag : undefined)}
-  ${line('Quittung', e.quittung ? e.quittung.tag + ' (' + (e.quittung.name || '') + ')' : '–', v ? v.tag : undefined)}
+  ${line('Quittung', e.quittung ? e.quittung.tag + ' (' + (e.quittung.name || '') + ')' : '–', v ? v.tag : undefined, !e.quittung || !v || e.quittung.tag === v.tag)}
   ${v ? line('Visiert von', '', v.visiertVon + ' · ' + fmtStamp(v.visiertAm) + (v.pinTyp === 'ferien' ? ' · Ferien-PIN' : '')) : ''}
   </table><p class="note">Quelle: ${esc(r.quelle)}${v ? ' · Visum aus ' + esc(v.quelle) : ''}</p></div>
   ${r.hinweise.length ? `<div class="info">${esc(r.hinweise.join(' · '))}</div>` : ''}
-  ${r.status === 'diff' ? '<button class="pri" id="uv">Werte aus dem Visum übernehmen</button>' : ''}
+  ${['diff', 'stvmod'].includes(r.status) ? '<button class="pri" id="uv">Werte aus dem Visum übernehmen</button>' : ''}${r.status === 'pruefen' ? '<button class="pri" id="pk">Geprüft: in Ordnung, abrechnen</button>' : ''}
   ${r.status === 'none' && e.qKey ? '<button class="pri" id="qa">Anhand der echten Quittung anerkennen</button>' : ''}
-  ${['none', 'diff', 'storno'].includes(r.status) ? '<button id="ma">Trotzdem anerkennen (Angaben der Stellvertretung)</button>' : ''}
+  ${['none', 'diff', 'storno', 'stvmod'].includes(r.status) ? '<button id="ma">Trotzdem anerkennen (Angaben der Stellvertretung)</button>' : ''}
   ${r.status === 'manuell' ? '<button id="rv">Anerkennung zurücknehmen</button>' : ''}
   <a class="btn" href="mailto:?subject=${encodeURIComponent('Rückfrage Stellvertretungseinsatz ' + fmtDate(e.datum))}&body=${encodeURIComponent(`Guten Tag\n\nBeim Einsatz vom ${fmtDate(e.datum)} in ${standortName(e.standortNr)} (${r.name}, ${r.persNr}) haben wir eine Unklarheit:\n${r.hinweise.join('\n')}\n\nAngaben Stellvertretung: ${e.von}–${e.bis}, ${e.funktion}, Mittagessen ${e.mittag ? 'ja' : 'nein'}${v ? `\nVisum Leitung: ${vz.zeit}, ${vz.funktion}, Mittagessen ${vz.mittag}` : ''}\n\nBitte um kurze Rückmeldung.\n\nFreundliche Grüsse\nAdministration Stellvertretung`)}">Rückfrage per Mail</a>
   <button class="cl">Schliessen</button>`,
@@ -271,6 +323,7 @@ function details(r) {
       if ($('#uv', el)) $('#uv', el).onclick = () => { r.manuell = { v, grund: 'Visum übernommen' }; evaluate(r); r.hinweise = ['Werte aus Visum übernommen']; close(); render(); };
       if ($('#ma', el)) $('#ma', el).onclick = () => { const g = txt(prompt('Begründung (wird in der Excel-Datei vermerkt):') || '', 200); if (!g) return; r.manuell = { v: null, grund: g }; evaluate(r); r.hinweise = ['manuell: ' + g]; close(); render(); };
       if ($('#qa', el)) $('#qa', el).onclick = () => { const c = unpackEntry(e.code); r.manuell = { v: { ...c, visiertVon: (e.quittung.name || '?') + ' (laut Quittung)', visiertAm: '', pinTyp: '', tag: e.quittung.tag }, grund: 'Quittung echt, Leitungs-Datei fehlt' }; evalAll(); r.hinweise = ['anerkannt anhand der Quittung (Werte aus dem Code)']; close(); render(); };
+      if ($('#pk', el)) $('#pk', el).onclick = () => { r.manuell = { v, grund: 'geprüft: ' + r.hinweise.filter(h => !/nachträglich visiert|ohne Quittung|^Ferien-PIN$|vor Einsatzende/.test(h)).join(', ') }; evalAll(); r.hinweise = ['geprüft und anerkannt']; close(); render(); };
       if ($('#rv', el)) $('#rv', el).onclick = () => { r.manuell = null; evalAll(); close(); render(); };
     });
 }
@@ -364,18 +417,19 @@ function cleanBackup(d) {
   const abgerechnet = {};
   for (const [c, x] of Object.entries(d.abgerechnet || {})) if (/^[0-9A-Z]{16}$/.test(c) && x) abgerechnet[c] = { am: RX.stamp.test(x.am) ? x.am : '', persNr: RX.pnr.test(x.persNr) ? x.persNr : '', datum: RX.date.test(x.datum) ? x.datum : '', stunden: typeof x.stunden === 'number' ? x.stunden : 0 };
   const dateien = (Array.isArray(d.dateien) ? d.dateien : []).map(f => ({ name: txt(f.name, 120) || '', typ: f.typ === 'stv' ? 'stv' : 'leitung', am: RX.stamp.test(f.am) ? f.am : '', n: Number.isInteger(f.n) ? f.n : 0 }));
-  return { keys, visa, abgerechnet, dateien, stamm: cleanStamm(d.stamm) };
+  const stvKeys = (Array.isArray(d.stvKeys) ? d.stvKeys : []).filter(k => k && /^[0-9a-f]{8}$/.test(k.kid) && k.jwk && typeof k.jwk.d === 'string').map(k => ({ kid: k.kid, jwk: k.jwk, erstellt: RX.stamp.test(k.erstellt) ? k.erstellt : '', demo: k.demo === true }));
+  return { keys, visa, abgerechnet, dateien, stamm: cleanStamm(d.stamm), stvKeys: stvKeys.length ? stvKeys : [{ ...DEMO_STV_KEY, erstellt: '', demo: true }] };
 }
 function tabSicherung(el) {
   el.innerHTML = `<div class="card"><h2>Sicherung</h2>
   <p>Die Prüfdatei speichert Schlüssel, Visa-Archiv und Abrechnungen nur in diesem Browser. Speichere regelmässig eine Sicherung, zum Beispiel nach jeder Abrechnung, und lege sie auf einem geschützten Laufwerk ab.</p>
-  <div class="info" style="margin-top:12px">Die Sicherung enthält die Standort-Schlüssel. Bitte wie ein Passwort behandeln.</div>
+  <div class="info" style="margin-top:12px">Die Sicherung enthält die Standort-Schlüssel und den Schlüssel zum Öffnen der StV-Dateien. Bitte wie ein Passwort behandeln.</div>
   <button class="pri" id="sv">Sicherung speichern</button>
   <label class="btn">Sicherung laden<input type="file" id="ld" accept=".json" hidden></label>
   <button class="danger" id="rs">Alles löschen (nur für Tests)</button></div>`;
   $('#sv', el).onclick = () => shareOrDownload('admin_sicherung_' + todayISO() + '.json', { typ: 'admin-sicherung', version: 1, gespeichertAm: nowLocalISO(), ...D });
   $('#ld', el).onchange = async ev => { try { const d = await readJSONFile(ev.target.files[0]); if (d.typ !== 'admin-sicherung') throw new Error('Das ist keine Admin-Sicherung.'); if (!confirm('Sicherung laden? Der aktuelle Stand in diesem Browser wird ersetzt.')) return; D = cleanBackup(d); persist(); evalAll(); toast('Sicherung geladen'); render(); } catch (e) { alert(e.message); } };
-  $('#rs', el).onclick = () => { if (confirm('Wirklich alles löschen? Schlüssel, Archiv und Abrechnungen gehen verloren.') && confirm('Ganz sicher?')) { D = { keys: {}, visa: {}, abgerechnet: {}, dateien: [], stamm: { personen: {}, datei: '', am: '' } }; ROWS = []; LOADMSG = []; persist(); render(); } };
+  $('#rs', el).onclick = () => { if (confirm('Wirklich alles löschen? Schlüssel, Archiv und Abrechnungen gehen verloren.') && confirm('Ganz sicher?')) { D = { keys: {}, visa: {}, abgerechnet: {}, dateien: [], stamm: { personen: {}, datei: '', am: '' }, stvKeys: [{ ...DEMO_STV_KEY, erstellt: '', demo: true }] }; ROWS = []; LOADMSG = []; persist(); render(); } };
 }
 
 render();
@@ -389,6 +443,7 @@ try {
     reset() { ROWS = []; LOADMSG = []; D.visa = {}; D.abgerechnet = {}; D.dateien = []; persist(); TAB = 'pruefung'; render(); },
     load: files => { TAB = 'pruefung'; return loadFiles(files); },
     tab(t) { TAB = t; render(); },
+    decrypt: d => decryptStv(d),
     setStamm(personen) { D.stamm = { personen, datei: 'stammdaten_demo.csv', am: nowLocalISO() }; persist(); },
     abrechnenAlle() { const am = nowLocalISO(); ROWS.filter(r => r.sel).forEach(r => { const f = final(r); D.abgerechnet[r.e.code] = { am, persNr: r.persNr, datum: r.e.datum, stunden: hours(hhmmToMin(f.von), hhmmToMin(f.bis)) }; }); ROWS = []; LOADMSG = []; persist(); render(); },
   };

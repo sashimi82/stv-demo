@@ -53,7 +53,8 @@ Oben in `shared.js` im Block `CONFIG`:
 
 - Der Einsatz-Code (16 Zeichen) enthält alle Angaben und eine Prüfsumme. In Tests wurde jeder Tippfehler bei einem einzelnen Zeichen und jeder Zahlendreher erkannt.
 - Jede Betreuung hat einen geheimen Standort-Schlüssel. Das Betreuungshandy unterschreibt damit jedes Visum (HMAC-SHA-256). Wird ein Visum nachträglich verändert, stimmt die Unterschrift nicht mehr.
-- Abgerechnet werden immer die Werte aus dem unterschriebenen Visum, nicht die Angaben aus der StV-Datei.
+- Die Abrechnungsdatei der Stellvertretung wird in der App verschlüsselt (RSA-OAEP 2048 + AES-256-GCM). Nur die Administration kann sie öffnen; veränderte oder unverschlüsselte Dateien werden abgewiesen. Für den Betrieb im Admin ein eigenes Schlüsselpaar erzeugen und den öffentlichen Schlüssel in `shared.js` (stvSchluessel) eintragen.
+- Abgerechnet werden nur Einsätze mit gültigem Visum. Weicht die StV-Datei vom Visum ab, zeigt die Administration «✗ StV-Datei verändert» oder «⚠ Abweichung» mit den genauen Unterschieden; nichts wird still übernommen. Auffälligkeiten bei gültigem Visum erscheinen als «⚠ prüfen».
 - Die Ferien-PIN gilt nur im gewählten Zeitraum (max. 6 Wochen) und hat eingeschränkte Rechte.
 - Plausibilität: Einsätze nur zwischen 05:30 und 22:30 Uhr, höchstens 12 Stunden. Die Leitungs-App lehnt Überschneidungen derselben Person ab; die Administration prüft Überschneidungen und das Tagestotal über alle Standorte.
 - Die Administration liest nur Dateien im erwarteten Aufbau ein. Unzulässige Einträge werden abgewiesen. Ein gültiges Visum kann nicht durch eine gefälschte Kopie verdrängt werden.

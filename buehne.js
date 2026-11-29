@@ -5,7 +5,7 @@
 window.STV_BUEHNE = true;
 const ROLES = ['stv', 'lei', 'adm'];
 const FR = { stv: $('#f-stv'), lei: $('#f-lei'), adm: $('#f-adm') };
-const SRC = { stv: 'stv.html?v=11', lei: 'leitung.html?v=11', adm: 'admin.html?v=11' };
+const SRC = { stv: 'stv.html?v=12', lei: 'leitung.html?v=12', adm: 'admin.html?v=12' };
 const NATIVE = { phone: [390, 800], pc: [880, 800] };
 const W = r => FR[r].contentWindow, DOC = r => FR[r].contentDocument;
 /* Tempo: jede sichtbare Aktion (ein Klick, ein ausgefülltes Feld, eine PIN, ein Scan) dauert gleich lang: A Millisekunden.
@@ -164,7 +164,7 @@ const STEPS = [
     run: async () => { await stvHome(); await click('stv', '#scanq'); await waitFor('stv', '.ok-box'); } },
   { t: 'Visum vergessen? Kein Problem.', f: ['stv', 'lei'], x: 'Ein Einsatz von vor 4 Tagen wird nachträglich erfasst und visiert. Die Reihenfolge spielt keine Rolle.' + SEC('Die Administration sieht nur den Hinweis «nachträglich visiert». Das ist kein Fehler.'),
     run: async () => { await stvHome(); await stvEntry(dISO(4), 'GL', '11:30', '17:30', true); await leiHome(); await click('lei', '#sc'); await type('lei', '#vn', 'M. Brunner'); await click('lei', '#ok'); await waitFor('lei', '.qrbox svg'); await stvHome(); await click('stv', '#scanq'); await waitFor('stv', '.ok-box'); } },
-  { t: 'Beide Seiten senden ihre Datei', f: ['stv', 'lei'], x: 'Die Stellvertretung sendet ihre Abrechnung, die Leitung exportiert die Visa. Beides geht per dienstlicher Mail an die Administration. Oben rechts lassen sich die Dateien ansehen.' + SEC('Die Dateien enthalten nur, was heute auf dem Zettel steht, plus Signatur und Zeitstempel.'),
+  { t: 'Beide Seiten senden ihre Datei', f: ['stv', 'lei'], x: 'Die Stellvertretung sendet ihre Abrechnung, die Leitung exportiert die Visa. Beides geht per dienstlicher Mail an die Administration. Oben rechts lassen sich die Dateien ansehen.' + SEC('Die Abrechnung der Stellvertretung ist verschlüsselt: Nur die Administration kann sie öffnen. Das Visum der Leitung ist signiert.'),
     run: async () => { await stvHome(); await click('stv', '#send'); await click('stv', '#go'); await wait(0.5); await closeSheet('stv'); await leiHome(); await click('lei', '#ex'); } },
   { t: 'Die Administration gleicht automatisch ab', f: ['adm'], x: 'Beide Dateien werden eingelesen. Visum und Angaben passen zusammen, also «stimmt». Hinweise zeigen Besonderheiten wie «nachträglich visiert».' + SEC('Geprüft werden Signatur, Code, Stammdaten (Name und Funktion zur Personalnummer), Überschneidungen und Tagestotal. Abgerechnet werden immer die signierten Werte.'),
     run: async () => { await mark([await waitFor('adm', '#drop')], 0.55); await loadIntoAdmin(FILES.stv, FILES.lei, true); await wait(0.15); } },
@@ -206,34 +206,38 @@ async function forgedVisa(code, secret) {
   const v = { ...e, keyId: 1, visiertVon: 'M. Brunner', visiertAm: dISO(1) + 'T17:45', pinTyp: 'stamm', ferienVon: '', ferienBis: '', nachtraeglichTage: 1, storniert: false, stornoAm: '' };
   v.tag = await quittTag(secret, code); v.sig = await visumSig(secret, v); return v;
 }
+const plainStv = async () => FILES.stv.plain || (FILES.stv.plain = await W('adm').STV_DEMO.decrypt(FILES.stv.obj));
+const enc = async (name, obj) => ({ name, obj: await encryptStv(obj) });
 const ATTACKS = [
-  { id: 'a1', t: 'Mehr Stunden in die eigene Datei schreiben', p: 'Die Stellvertretung ändert in ihrer Datei das Ende des ersten Einsatzes um 3 Stunden.',
-    run: async () => { const s = clone(FILES.stv.obj); const e = s.eintraege[0]; e.bis = plus(e.bis, 180); e.stunden += 3; return [{ name: FILES.stv.name, obj: s }, FILES.lei, e.code]; } },
-  { id: 'a2', t: 'Einen neuen Code mit mehr Stunden erzeugen', p: 'Sie baut einen ganz neuen, gültigen Einsatz-Code mit 3 Stunden mehr, passend zur Datei.',
-    run: async () => { const s = clone(FILES.stv.obj); const e = s.eintraege[0]; const u = unpackEntry(e.code); u.bis += 180; e.code = packEntry(u); e.bis = minToHHMM(u.bis); e.stunden += 3; e.quittung = null; return [{ name: FILES.stv.name, obj: s }, FILES.lei, e.code]; } },
+  { id: 'z1', t: 'Die eigene Datei im Texteditor öffnen', p: 'Die Stellvertretung möchte nachsehen, was in der Abrechnungsdatei steht, und sie anpassen.',
+    run: async () => { modal(`<h2>${esc(FILES.stv.name)} im Texteditor</h2><pre>${esc(JSON.stringify(FILES.stv.obj, null, 1))}</pre>`); return { direkt: ['ok', 'Nicht lesbar: Die Datei enthält nur verschlüsselte Zeichen. Öffnen kann sie nur die Administration.'] }; } },
+  { id: 'z2', t: 'Ein Zeichen in der verschlüsselten Datei ändern', p: 'Sie ändert trotzdem etwas in der unlesbaren Datei und schickt sie ab.',
+    run: async () => { const o = clone(FILES.stv.obj); const i = 40; o.daten = o.daten.slice(0, i) + (o.daten[i] === 'A' ? 'B' : 'A') + o.daten.slice(i + 1); return [{ name: FILES.stv.name, obj: o }, FILES.lei, null]; } },
+  { id: 'z3', t: 'Eine selbst geschriebene, unverschlüsselte Datei schicken', p: 'Sie tippt ihre Einsätze mit 3 Stunden mehr als normale Datei ab.',
+    run: async () => { const p = clone(await plainStv()); p.eintraege[0].bis = plus(p.eintraege[0].bis, 180); return [{ name: FILES.stv.name, obj: p }, FILES.lei, null]; } },
+  { id: 'a1', t: 'Mit Programmierwissen: Stunden erhöhen und neu verschlüsseln', p: 'Wer programmieren kann, verschlüsselt mit dem öffentlichen Schlüssel eine eigene Datei mit 3 Stunden mehr.',
+    run: async () => { const p = clone(await plainStv()); const e = p.eintraege[0]; e.bis = plus(e.bis, 180); e.stunden += 3; return [await enc(FILES.stv.name, p), FILES.lei, e.code]; } },
+  { id: 'a2', t: 'Mit Programmierwissen: neuen Code mit mehr Stunden bauen', p: 'Sie baut zusätzlich einen gültigen Einsatz-Code mit 3 Stunden mehr, passend zur Datei.',
+    run: async () => { const p = clone(await plainStv()); const e = p.eintraege[0]; const u = unpackEntry(e.code); u.bis += 180; e.code = packEntry(u); e.bis = minToHHMM(u.bis); e.stunden += 3; e.quittung = null; return [await enc(FILES.stv.name, p), FILES.lei, e.code]; } },
   { id: 'a3', t: 'Ein Visum selbst ausstellen', p: 'Ein erfundener Einsatz wird mit einem selbst gebauten Visum eingereicht, signiert mit einem geratenen Schlüssel.',
-    run: async () => { const s = clone(FILES.stv.obj), l = clone(FILES.lei.obj); const e = { persNr: s.persNr, datum: dISO(2), von: 780, bis: 1080, funktion: 'FABE', mittag: true, standortNr: 1 }; const code = packEntry(e); const v = await forgedVisa(code, randomB32(26)); s.eintraege.push({ code, datum: e.datum, von: '13:00', bis: '18:00', stunden: 5, funktion: 'FABE', mittag: true, standortNr: 1, quittung: { tag: v.tag, name: 'M. Brunner', am: '' } }); l.visa.push(v); return [{ name: FILES.stv.name, obj: s }, { name: FILES.lei.name, obj: l }, code]; } },
-  { id: 'a4', t: 'Die Zeit im Visum der Leitung ändern', p: 'Jemand öffnet die Leitungs-Datei und verlängert im Visum das Ende um 3 Stunden.',
-    run: async () => { const l = clone(FILES.lei.obj); l.visa[0].bis += 180; return [FILES.stv, { name: FILES.lei.name, obj: l }, l.visa[0].code]; } },
-  { id: 'a5', t: 'Den Namen der visierenden Person ändern', p: 'Im Visum wird «M. Brunner» durch einen anderen Namen ersetzt.',
-    run: async () => { const l = clone(FILES.lei.obj); l.visa[0].visiertVon = 'Frau Chefin'; return [FILES.stv, { name: FILES.lei.name, obj: l }, l.visa[0].code]; } },
+    run: async () => { const p = clone(await plainStv()), l = clone(FILES.lei.obj); const e = { persNr: p.persNr, datum: dISO(2), von: 780, bis: 1080, funktion: 'FABE', mittag: true, standortNr: 1 }; const code = packEntry(e); const v = await forgedVisa(code, randomB32(26)); p.eintraege.push({ code, datum: e.datum, von: '13:00', bis: '18:00', stunden: 5, funktion: 'FABE', mittag: true, standortNr: 1, quittung: { tag: v.tag, name: 'M. Brunner', am: '' } }); l.visa.push(v); return [await enc(FILES.stv.name, p), { name: FILES.lei.name, obj: l }, code]; } },
   { id: 'a6', t: 'Schadcode in die Datei einschleusen', p: 'Ein Feld enthält Programmcode, der im Admin den Schlüssel stehlen soll.',
-    run: async () => { const s = clone(FILES.stv.obj); s.eintraege[0].von = '<img src=x onerror="alert(localStorage.adm_data_v1)">'; return [{ name: FILES.stv.name, obj: s }, FILES.lei, s.eintraege[0].code]; } },
+    run: async () => { const p = clone(await plainStv()); p.eintraege[0].von = '<img src=x onerror="alert(localStorage.adm_data_v1)">'; return [await enc(FILES.stv.name, p), FILES.lei, p.eintraege[0].code]; } },
   { id: 'a7', t: 'Unter fremder Personalnummer abrechnen', p: 'Die Datei wird auf eine andere Person umgeschrieben (Nora Frei, 345678), die Codes bleiben.',
-    run: async () => { const s = clone(FILES.stv.obj); s.persNr = '345678'; s.name = 'Nora Frei'; return [{ name: 'stv_345678.json', obj: s }, FILES.lei, s.eintraege[0].code]; } },
+    run: async () => { const p = clone(await plainStv()); p.persNr = '345678'; p.name = 'Nora Frei'; return [await enc('stv_345678.json', p), FILES.lei, p.eintraege[0].code]; } },
   { id: 'a8', t: 'Dieselbe Abrechnung zweimal einreichen', p: 'Die Datei wird abgerechnet und eine Woche später nochmals geschickt.',
-    run: async () => { await loadIntoAdmin(FILES.stv, FILES.lei); W('adm').STV_DEMO.abrechnenAlle(); return [FILES.stv, null, FILES.stv.obj.eintraege[0].code, true]; } },
+    run: async () => { await loadIntoAdmin(FILES.stv, FILES.lei); W('adm').STV_DEMO.abrechnenAlle(); return [FILES.stv, null, (await plainStv()).eintraege[0].code, true]; } },
 ];
 const BENIGN = /nachträglich visiert|ohne Quittung|^Ferien-PIN$/;
 function verdict(rows, msgs, code) {
   const r = rows.find(x => x.code === code) || null;
-  const rej = msgs.find(m => /nicht eingelesen/.test(m));
-  if (!r && rej) return ['ok', 'Abgewiesen: Der Eintrag mit unzulässigem Inhalt wurde nicht eingelesen. Es wurde kein Code ausgeführt.'];
+  const rej = msgs.find(m => /nicht eingelesen|nicht angenommen|nicht öffnen/i.test(m));
+  if (!r && rej) return ['ok', 'Abgewiesen: ' + (/nicht eingelesen/.test(rej) ? 'Der Eintrag mit unzulässigem Inhalt wurde nicht eingelesen. Es wurde kein Code ausgeführt.' : rej.replace(/^[^:]*: /, ''))];
   if (!r) return ['info', msgs.join(' · ') || 'Kein Ergebnis'];
   const h = r.hinweise.filter(x => !BENIGN.test(x));
   if (r.status === 'ok' && r.sel) return ['bad', 'Würde abgerechnet: ' + r.label.replace(/^\S+ /, '') + (h.length ? ' · ' + h.join(' · ') : '')];
   if (r.status === 'ok') return ['ok', 'Erkannt: ' + h.join(' · ') + '. Nicht zur Abrechnung vorgewählt; gezählt würden ohnehin die Visum-Werte ' + r.final.von + '–' + r.final.bis + '.'];
-  return ['ok', 'Erkannt: «' + r.label.replace(/^\S+ /, '') + '»' + (h.length ? ' · ' + h.join(' · ') : '') + '. Nicht zur Abrechnung vorgewählt.'];
+  return ['ok', ('Erkannt: «' + r.label.replace(/^\S+ /, '') + '»' + (h.length ? ' · ' + h.join(' · ') : '')).replace(/\.$/, '') + '. Nicht zur Abrechnung vorgewählt.'];
 }
 async function ensurePrepared() {
   if (FILES.stv && FILES.lei) return true;
@@ -248,17 +252,17 @@ function renderAttacks() {
   <div class="lead">Jeder Angriff verändert die echten Dateien aus dem Ablauf und liest sie in die Administration rechts ein. Das Ergebnis erscheint hier und in der Tabelle.</div>
   ${ATTACKS.map(a => `<div class="card"><div class="hd"><div><h3>${esc(a.t)}</h3><p>${esc(a.p)}</p></div><button data-a="${a.id}">Ausprobieren</button></div><div class="res hidden" id="r-${a.id}"></div></div>`).join('')}
   <div class="card own"><h3>Eigene Manipulation</h3><p>Die beiden Dateien beliebig verändern und einlesen.</p>
-  <div class="two"><div><label>StV-Datei</label><textarea id="own-stv" spellcheck="false"></textarea></div><div><label>Leitungs-Datei</label><textarea id="own-lei" spellcheck="false"></textarea></div></div>
+  <div class="two"><div><label>StV-Datei (für die Demo entschlüsselt; wird beim Einlesen neu verschlüsselt)</label><textarea id="own-stv" spellcheck="false"></textarea></div><div><label>Leitungs-Datei</label><textarea id="own-lei" spellcheck="false"></textarea></div></div>
   <div class="btns"><button id="own-go" class="pri" style="font-size:15px;padding:8px 18px">In die Administration einlesen</button><button id="own-reset">Originale wiederherstellen</button></div><div class="res hidden" id="r-own"></div></div>`;
-  const fillOwn = () => { $('#own-stv').value = FILES.stv ? JSON.stringify(FILES.stv.obj, null, 1) : ''; $('#own-lei').value = FILES.lei ? JSON.stringify(FILES.lei.obj, null, 1) : ''; };
+  const fillOwn = async () => { $('#own-stv').value = FILES.stv ? JSON.stringify(await plainStv(), null, 1) : ''; $('#own-lei').value = FILES.lei ? JSON.stringify(FILES.lei.obj, null, 1) : ''; };
   fillOwn();
   $('#own-reset').onclick = fillOwn;
   $('#own-go').onclick = async () => {
     if (BUSY) return;
-    if (!$('#own-stv').value.trim()) { if (!await ensurePrepared()) return; fillOwn(); }
+    if (!$('#own-stv').value.trim()) { if (!await ensurePrepared()) return; await fillOwn(); }
     const out = $('#r-own'); out.classList.remove('hidden');
     let s, l; try { s = JSON.parse($('#own-stv').value); l = JSON.parse($('#own-lei').value); } catch (e) { out.className = 'res bad'; out.textContent = 'Kein gültiges JSON: ' + e.message; return; }
-    const { rows, msgs } = await loadIntoAdmin({ name: 'stv_eigene.json', obj: s }, { name: 'visa_eigene.json', obj: l });
+    const { rows, msgs } = await loadIntoAdmin(await enc('stv_eigene.json', s), { name: 'visa_eigene.json', obj: l });
     out.className = 'res info';
     out.innerHTML = esc(msgs.join(' · ')) + '<br>' + rows.map(r => `<b>${esc(r.persNr)}</b> ${esc(r.label)}${r.sel ? ' · wird abgerechnet' : ' · nicht vorgewählt'}${r.hinweise.length ? ' · ' + esc(r.hinweise.join(' · ')) : ''}`).join('<br>');
   };
@@ -268,10 +272,10 @@ function renderAttacks() {
     BUSY = true; spot('adm');
     const a = ATTACKS.find(x => x.id === b.dataset.a), out = $('#r-' + a.id);
     try {
-      if (!$('#own-stv').value.trim()) fillOwn();
-      const [s, l, code, keep] = await a.run();
-      const { rows, msgs } = await loadIntoAdmin(s, l, keep);
-      const [cls, txt] = verdict(rows, msgs, code);
+      if (!$('#own-stv').value.trim()) await fillOwn();
+      const res = await a.run(); let cls, txt;
+      if (res.direkt) [cls, txt] = res.direkt;
+      else { const [s, l, code, keep] = res; const { rows, msgs } = await loadIntoAdmin(s, l, keep); [cls, txt] = verdict(rows, msgs, code); }
       out.className = 'res ' + cls; out.textContent = (cls === 'ok' ? '✓ ' : '') + txt;
     } catch (e) { out.className = 'res bad'; out.textContent = 'Fehler: ' + e.message; }
     BUSY = false;
