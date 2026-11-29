@@ -32,7 +32,7 @@ button.ghost{background:transparent}
 .phone iframe,.pc iframe{border:0;transform-origin:0 0;position:absolute;left:0;top:0;background:#F7F6F2}
 .dev.active .phone,.dev.active .pc{box-shadow:0 0 0 4px var(--hl),0 10px 30px rgba(0,0,0,.18)}
 .dev.active .lab::after{content:" ●";color:var(--hl)}
-.flash{position:absolute;inset:0;background:rgba(232,163,23,.35);pointer-events:none;animation:fl .7s ease-out forwards}
+.flash{position:absolute;inset:0;background:rgba(232,163,23,.35);pointer-events:none;animation:fl .5s ease-out forwards}
 @keyframes fl{from{opacity:1}to{opacity:0}}
 .hidden{display:none!important}
 .atk{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px;overflow:auto}
@@ -63,4 +63,5 @@ button.ghost{background:transparent}
 .ctl{display:flex;align-items:center;gap:18px}
 .tempo{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700;color:var(--ink2)}
 .tempo input{width:150px;accent-color:var(--ink);cursor:pointer}
-.tempo span{min-width:98px;font-weight:600;color:var(--ink)}
+.tempo #tempo-v{min-width:104px;font-weight:600;color:var(--ink);background:#F2F1EC;border-radius:8px;padding:4px 10px;text-align:center}
+.tempo .tl{font-weight:500;font-size:13px}

@@ -5,19 +5,22 @@
 window.STV_BUEHNE = true;
 const ROLES = ['stv', 'lei', 'adm'];
 const FR = { stv: $('#f-stv'), lei: $('#f-lei'), adm: $('#f-adm') };
-const SRC = { stv: 'stv.html?v=10', lei: 'leitung.html?v=10', adm: 'admin.html?v=10' };
+const SRC = { stv: 'stv.html?v=11', lei: 'leitung.html?v=11', adm: 'admin.html?v=11' };
 const NATIVE = { phone: [390, 800], pc: [880, 800] };
 const W = r => FR[r].contentWindow, DOC = r => FR[r].contentDocument;
-const TEMPI = [['sehr schnell', 0.5], ['schnell', 0.8], ['normal', 1.2], ['gemächlich', 1.8], ['langsam', 2.6], ['sehr langsam', 3.6], ['Zeitlupe', 5]];
-let TEMPO = 3; try { const t = +localStorage.getItem('buehne_tempo'); if (t >= 0 && t < TEMPI.length && localStorage.getItem('buehne_tempo') !== null) TEMPO = t; } catch (e) { }
-let SPEED = TEMPI[TEMPO][1], BUSY = false, STEP = 0, MODE = 'ablauf', PREP = false;
-function setTempo(i) { TEMPO = i; if (!PREP) SPEED = TEMPI[i][1]; $('#tempo').value = i; $('#tempo-v').textContent = TEMPI[i][0]; try { localStorage.setItem('buehne_tempo', i); } catch (e) { } }
+/* Tempo: jede sichtbare Aktion (ein Klick, ein ausgefülltes Feld, eine PIN, ein Scan) dauert gleich lang: A Millisekunden.
+   Der Regler geht von langsam (links) nach schnell (rechts). */
+const TEMPI = [['Zeitlupe', 3000], ['sehr langsam', 2200], ['langsam', 1600], ['gemächlich', 1200], ['normal', 900], ['schnell', 600], ['sehr schnell', 380]];
+let TEMPO = 3; try { const t = localStorage.getItem('buehne_tempo_v2'); if (t !== null && +t >= 0 && +t < TEMPI.length) TEMPO = +t; } catch (e) { }
+let A = TEMPI[TEMPO][1], BUSY = false, STEP = 0, MODE = 'ablauf', PREP = false;
+function setTempo(i) { TEMPO = i; if (!PREP) A = TEMPI[i][1]; $('#tempo').value = i; $('#tempo-v').textContent = TEMPI[i][0]; try { localStorage.setItem('buehne_tempo_v2', i); } catch (e) { } }
 $('#tempo').addEventListener('input', e => setTempo(+e.target.value));
 setTempo(TEMPO);
 const FILES = {}; // stv / lei: { name, obj }
 let CSV = null;
 const STAMM = { '123456': { name: 'Sara Keller', funktionen: ['GL', 'FABE'] }, '234567': { name: 'Luca Meier', funktionen: ['Assistenz'] }, '345678': { name: 'Nora Frei', funktionen: ['BL', 'GL'] } };
-const sleep = ms => new Promise(r => setTimeout(r, ms * SPEED));
+const wait = f => new Promise(r => setTimeout(r, A * f));   // f = Anteil einer Aktion
+const pause = ms => new Promise(r => setTimeout(r, ms));
 const dISO = n => { const d = new Date(); d.setDate(d.getDate() - n); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
 
 /* ---------- Meldungen und Fenster ---------- */
@@ -61,7 +64,7 @@ function layout() {
 addEventListener('resize', layout);
 
 /* ---------- QR-Code auf einem anderen Gerät «scannen» (echte Dekodierung mit jsQR) ---------- */
-function flash(r) { const f = document.createElement('div'); f.className = 'flash'; FR[r].parentElement.appendChild(f); setTimeout(() => f.remove(), 800); }
+function flash(r) { const f = document.createElement('div'); f.className = 'flash'; f.style.animationDuration = Math.round(A * 0.5) + 'ms'; FR[r].parentElement.appendChild(f); setTimeout(() => f.remove(), A * 0.5 + 50); }
 function readQR(r) {
   return new Promise(res => {
     const svg = DOC(r).querySelector('.qrbox svg'); if (!svg) return res(null);
@@ -73,10 +76,11 @@ function readQR(r) {
 }
 async function fakeScan(target, hint) {
   const from = target === 'stv' ? 'lei' : /Einrichtung/i.test(hint || '') ? 'adm' : 'stv';
-  flash(from); await sleep(450);
-  const txt = await readQR(from);
+  // eine Aktion: Kamera auf den QR-Code (halbe Aktion), gelesen und übernommen (halbe Aktion)
+  flash(from); const [txt] = await Promise.all([readQR(from), wait(0.5)]);
   if (!txt) { say('Auf dem anderen Gerät ist gerade kein QR-Code zu sehen.'); return null; }
-  flash(target); say('QR-Code gelesen: ' + (txt.length > 34 ? txt.slice(0, 34) + '…' : txt), 2200);
+  flash(target); if (!PREP) say('QR-Code gelesen: ' + (txt.length > 34 ? txt.slice(0, 34) + '…' : txt), 2200);
+  await wait(0.5);
   return txt;
 }
 
@@ -107,27 +111,35 @@ async function waitFor(r, sel, ms = 5000) {
   while (Date.now() - t0 < ms) { const el = DOC(r).querySelector(sel); if (el && el.offsetParent !== null) return el; await new Promise(x => setTimeout(x, 60)); }
   throw new Error('Element nicht gefunden: ' + r + ' ' + sel);
 }
-async function point(el) { el.scrollIntoView({ block: 'center', behavior: PREP ? 'auto' : 'smooth' }); el.classList.add('demo-hl'); await sleep(420); el.classList.remove('demo-hl'); }
-async function click(r, sel) { const el = await waitFor(r, sel); await point(el); el.click(); await sleep(350); }
+/* Jede Funktion hier ist genau EINE Aktion und dauert A (Hervorheben, Ausführen, kurz stehen lassen). */
+const fire = (r, el, ...ev) => ev.forEach(t => el.dispatchEvent(new (W(r).Event)(t, { bubbles: true })));
+async function mark(els, f) { els[0].scrollIntoView({ block: 'center', behavior: PREP ? 'auto' : 'smooth' }); els.forEach(e => e.classList.add('demo-hl')); await wait(f); els.forEach(e => e.classList.remove('demo-hl')); }
+async function click(r, sel) { const el = await waitFor(r, sel); await mark([el], 0.55); el.click(); await wait(0.45); }
 async function type(r, sel, text) {
-  const el = await waitFor(r, sel); await point(el); el.focus(); el.value = '';
-  for (const ch of text) { el.value += ch; el.dispatchEvent(new (W(r).Event)('input', { bubbles: true })); await sleep(PREP ? 0 : 55); }
-  el.dispatchEvent(new (W(r).Event)('change', { bubbles: true })); el.blur(); await sleep(150);
+  const el = await waitFor(r, sel); await mark([el], 0.25); el.focus(); el.value = '';
+  for (const ch of text) { el.value += ch; fire(r, el, 'input'); await wait(0.5 / text.length); }
+  fire(r, el, 'change'); el.blur(); await wait(0.25);
 }
-async function choose(r, sel, v) { const el = await waitFor(r, sel); await point(el); el.value = v; el.dispatchEvent(new (W(r).Event)('change', { bubbles: true })); el.dispatchEvent(new (W(r).Event)('input', { bubbles: true })); await sleep(150); }
-async function pin(code) { for (const k of code) await click('lei', `.pinpad [data-k="${k}"]`); await sleep(400); }
+async function choose(r, pairs) { // ein oder mehrere Auswahlfelder zusammen (z. B. Stunde und Minute)
+  const els = []; for (const [sel] of pairs) els.push(await waitFor(r, sel));
+  await mark(els, 0.55); pairs.forEach(([, v], i) => { els[i].value = v; fire(r, els[i], 'change', 'input'); }); await wait(0.45);
+}
+async function pin(code) { // die ganze PIN ist eine Aktion
+  const pad = await waitFor('lei', '.pinpad'); await mark([pad], 0.15);
+  for (const k of code) { const b = await waitFor('lei', `.pinpad [data-k="${k}"]`); b.classList.add('demo-hl'); await wait(0.6 / code.length * 0.6); b.click(); b.classList.remove('demo-hl'); await wait(0.6 / code.length * 0.4); }
+  await wait(0.25); if (A * 0.25 < 200) await pause(200 - A * 0.25); // die App braucht kurz, um die PIN zu prüfen
+}
 const has = (r, sel) => { const el = DOC(r).querySelector(sel); return !!(el && el.offsetParent !== null); };
 const closeSheet = async r => { if (has(r, '.ov .cl')) await click(r, '.ov .cl'); };
 function spot(...rs) { ROLES.forEach(r => $('#d-' + r).classList.toggle('active', rs.includes(r))); }
 
 async function stvEntry(datum, fun, von, bis, mittag) {
   await click('stv', '#neu');
-  const dat = await waitFor('stv', '#dat'); dat.value = datum; dat.dispatchEvent(new (W('stv').Event)('change', { bubbles: true }));
-  await point(dat);
-  await choose('stv', '#sto', '1');
+  await choose('stv', [['#dat', datum]]);
+  await choose('stv', [['#sto', '1']]);
   await click('stv', `#fun [data-v="${fun}"]`);
-  await choose('stv', '#vonh', String(+von.slice(0, 2))); await choose('stv', '#vonm', String(+von.slice(3)));
-  await choose('stv', '#bish', String(+bis.slice(0, 2))); await choose('stv', '#bism', String(+bis.slice(3)));
+  await choose('stv', [['#vonh', String(+von.slice(0, 2))], ['#vonm', String(+von.slice(3))]]);
+  await choose('stv', [['#bish', String(+bis.slice(0, 2))], ['#bism', String(+bis.slice(3))]]);
   await click('stv', `#mit [data-v="${mittag ? 1 : 0}"]`);
   await click('stv', '#ok'); await waitFor('stv', '.qrbox svg');
 }
@@ -153,11 +165,11 @@ const STEPS = [
   { t: 'Visum vergessen? Kein Problem.', f: ['stv', 'lei'], x: 'Ein Einsatz von vor 4 Tagen wird nachträglich erfasst und visiert. Die Reihenfolge spielt keine Rolle.' + SEC('Die Administration sieht nur den Hinweis «nachträglich visiert». Das ist kein Fehler.'),
     run: async () => { await stvHome(); await stvEntry(dISO(4), 'GL', '11:30', '17:30', true); await leiHome(); await click('lei', '#sc'); await type('lei', '#vn', 'M. Brunner'); await click('lei', '#ok'); await waitFor('lei', '.qrbox svg'); await stvHome(); await click('stv', '#scanq'); await waitFor('stv', '.ok-box'); } },
   { t: 'Beide Seiten senden ihre Datei', f: ['stv', 'lei'], x: 'Die Stellvertretung sendet ihre Abrechnung, die Leitung exportiert die Visa. Beides geht per dienstlicher Mail an die Administration. Oben rechts lassen sich die Dateien ansehen.' + SEC('Die Dateien enthalten nur, was heute auf dem Zettel steht, plus Signatur und Zeitstempel.'),
-    run: async () => { await stvHome(); await click('stv', '#send'); await click('stv', '#go'); await sleep(600); await closeSheet('stv'); await leiHome(); await click('lei', '#ex'); } },
+    run: async () => { await stvHome(); await click('stv', '#send'); await click('stv', '#go'); await wait(0.5); await closeSheet('stv'); await leiHome(); await click('lei', '#ex'); } },
   { t: 'Die Administration gleicht automatisch ab', f: ['adm'], x: 'Beide Dateien werden eingelesen. Visum und Angaben passen zusammen, also «stimmt». Hinweise zeigen Besonderheiten wie «nachträglich visiert».' + SEC('Geprüft werden Signatur, Code, Stammdaten (Name und Funktion zur Personalnummer), Überschneidungen und Tagestotal. Abgerechnet werden immer die signierten Werte.'),
-    run: async () => { await loadIntoAdmin(FILES.stv, FILES.lei, true); } },
+    run: async () => { await mark([await waitFor('adm', '#drop')], 0.55); await loadIntoAdmin(FILES.stv, FILES.lei, true); await wait(0.15); } },
   { t: 'Abrechnen: Excel für die Lohnabrechnung', f: ['adm'], x: 'Die ausgewählten Einsätze gehen als Excel-Datei weiter. Danach sind sie als abgerechnet gespeichert.' + SEC('Wird eine Datei nochmals eingereicht, erscheinen die Einsätze als «schon abgerechnet». Doppelte Auszahlung ist ausgeschlossen.'),
-    run: async () => { await click('adm', '#abr'); await sleep(500); } },
+    run: async () => { await click('adm', '#abr'); await wait(0.5); } },
   { t: 'Jetzt Sie: Versuchen Sie, das System zu überlisten', f: [], x: 'Wechseln Sie oben zu <b>«Angriffe ausprobieren»</b>. Dort lassen sich die Dateien manipulieren, und die Administration zeigt, was sie erkennt.', run: async () => { } },
 ];
 
@@ -180,10 +192,10 @@ async function next() {
 /* ---------- Administration bedienen ---------- */
 const mkFile = (r, f) => new (W(r).File)([JSON.stringify(f.obj)], f.name, { type: 'application/json' });
 async function loadIntoAdmin(stv, lei, keep) {
-  const A = W('adm').STV_DEMO; if (!keep) A.reset();
+  const AD = W('adm').STV_DEMO; if (!keep) AD.reset();
   const list = []; if (lei) list.push(mkFile('adm', lei)); if (stv) list.push(mkFile('adm', stv));
-  await A.load(list); await sleep(300);
-  return { rows: A.rows(), msgs: A.msgs() };
+  await AD.load(list); await wait(0.3);
+  return { rows: AD.rows(), msgs: AD.msgs() };
 }
 
 /* ---------- Angriffe ---------- */
@@ -226,9 +238,9 @@ function verdict(rows, msgs, code) {
 async function ensurePrepared() {
   if (FILES.stv && FILES.lei) return true;
   say('Der Ablauf wird kurz im Schnelldurchlauf vorbereitet …', 4000);
-  BUSY = true; PREP = true; SPEED = 0.15;
+  BUSY = true; PREP = true; A = 60;
   try { while (STEP < 8) { STEP++; await STEPS[STEP].run(); } } catch (e) { say('Vorbereitung fehlgeschlagen: ' + e.message, 6000); }
-  PREP = false; SPEED = TEMPI[TEMPO][1]; BUSY = false; renderFiles(); return !!(FILES.stv && FILES.lei);
+  PREP = false; A = TEMPI[TEMPO][1]; BUSY = false; renderFiles(); return !!(FILES.stv && FILES.lei);
 }
 function renderAttacks() {
   const el = $('#atk');
